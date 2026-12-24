@@ -29,24 +29,24 @@ function longestPalindromicSubstringLength(s: string): number {
   let right = 0;
   let best = 1;
 
-  // Positions a and b (virtual indices) hold the same symbol when
-  // both are gaps (even) or both are the same character (odd).
-  const same = (a: number, b: number): boolean => {
-    if ((a & 1) !== (b & 1)) return false;
-    if ((a & 1) === 0) return true;
-    return s[(a - 1) >> 1] === s[(b - 1) >> 1];
-  };
+  // Expanding around centre i compares the two virtual positions
+  // a = i - d[i] - 1 and b = i + d[i] + 1. They are always the same
+  // parity (b - a = 2*d[i] + 2 is even), so they match whenever both
+  // are gaps (even), and when both are characters (odd) they match
+  // exactly when the line's characters are equal. The comparison is
+  // inlined here instead of a helper call: the old per-comparison
+  // closure ran on every expansion step of every centre, and on the
+  // longest lines that is the hot path.
 
   for (let i = 0; i < m; i++) {
     const mirror = 2 * center - i;
     if (i < right) {
       d[i] = Math.min(right - i, d[mirror]);
     }
-    while (
-      i - d[i] - 1 >= 0 &&
-      i + d[i] + 1 < m &&
-      same(i - d[i] - 1, i + d[i] + 1)
-    ) {
+    while (i - d[i] - 1 >= 0 && i + d[i] + 1 < m) {
+      const a = i - d[i] - 1;
+      const b = i + d[i] + 1;
+      if ((a & 1) === 1 && s[(a - 1) >> 1] !== s[(b - 1) >> 1]) break;
       d[i]++;
     }
     if (i + d[i] > right) {
