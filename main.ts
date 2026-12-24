@@ -1,77 +1,93 @@
-// Longest Palindromic Substring — make.fun bounty
-// "First to Pass: Longest Palindromic Substring"
-// Entry program (main.ts, Node 22). The grader runs it once per test case
-// with the case's lines in /input/<id>.in (the only file in /input) and
-// takes the answers from /output/<id>.out. Standard input is closed and
-// standard output is ignored, so this program reads the file and writes
-// the file instead of using stdin/stdout.
-// For each line it writes the length of that line's longest palindromic
-// substring, as a decimal integer, one line per input line, in order.
-// Uses Manacher's algorithm (O(n) per line) with plain index arithmetic —
-// no sentinel characters, so lines holding ^, # or $ are handled exactly.
-// Input is printable ASCII, so a character is one byte.
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+// Longest palindromic substring length per input line.
+//
+// I/O contract (make.fun): the grader puts one test case in
+// /input/<id>.in (or MAKEFUN_INPUT_DIR) and reads answers from
+// /output/<id>.out (or MAKEFUN_OUTPUT_DIR). One integer per input
+// line, in order. An empty line's answer is 0. The file ends with a
+// line feed, so the empty piece after the last LF is not a line.
+//
+// Algorithm: Manacher's algorithm, linear time. The line is viewed as
+// a virtual string of length 2n+1 whose odd positions hold the line's
+// characters and whose even positions hold the gaps between them.
+// Matching is decided by pure index arithmetic: a gap matches only a
+// gap, a character matches only the same character. No sentinel
+// characters are used at all, so lines may contain ^, # and $ freely.
 
 function longestPalindromicSubstringLength(s: string): number {
-  const a = Array.from(s);
-  const n = a.length;
+  const n = s.length;
   if (n === 0) return 0;
 
-  // d1[i]: radius of the longest odd-length palindrome centred at i.
-  // Palindrome length = 2 * d1[i] - 1.
-  const d1 = new Array<number>(n).fill(0);
-  let l = 0;
-  let r = -1;
-  for (let i = 0; i < n; i++) {
-    let k = i > r ? 1 : Math.min(d1[l + r - i], r - i + 1);
-    while (i - k >= 0 && i + k < n && a[i - k] === a[i + k]) k++;
-    d1[i] = k;
-    if (i + k - 1 > r) {
-      l = i - k + 1;
-      r = i + k - 1;
-    }
-  }
-
-  // d2[i]: radius of the longest even-length palindrome centred between
-  // i-1 and i. Palindrome length = 2 * d2[i].
-  const d2 = new Array<number>(n).fill(0);
-  l = 0;
-  r = -1;
-  for (let i = 0; i < n; i++) {
-    let k = i > r ? 0 : Math.min(d2[l + r - i + 1], r - i + 1);
-    while (i - k - 1 >= 0 && i + k < n && a[i - k - 1] === a[i + k]) k++;
-    d2[i] = k;
-    if (i + k - 1 > r) {
-      l = i - k;
-      r = i + k - 1;
-    }
-  }
-
+  // d[i] = radius, in virtual positions, of the palindrome centred at
+  // virtual position i. The longest palindromic substring length is
+  // the largest radius.
+  const m = 2 * n + 1;
+  const d = new Int32Array(m);
+  let center = 0;
+  let right = 0;
   let best = 1;
-  for (let i = 0; i < n; i++) {
-    if (2 * d1[i] - 1 > best) best = 2 * d1[i] - 1;
-    if (2 * d2[i] > best) best = 2 * d2[i];
+
+  // Positions a and b (virtual indices) hold the same symbol when
+  // both are gaps (even) or both are the same character (odd).
+  const same = (a: number, b: number): boolean => {
+    if ((a & 1) !== (b & 1)) return false;
+    if ((a & 1) === 0) return true;
+    return s[(a - 1) >> 1] === s[(b - 1) >> 1];
+  };
+
+  for (let i = 0; i < m; i++) {
+    const mirror = 2 * center - i;
+    if (i < right) {
+      d[i] = Math.min(right - i, d[mirror]);
+    }
+    while (
+      i - d[i] - 1 >= 0 &&
+      i + d[i] + 1 < m &&
+      same(i - d[i] - 1, i + d[i] + 1)
+    ) {
+      d[i]++;
+    }
+    if (i + d[i] > right) {
+      center = i;
+      right = i + d[i];
+    }
+    if (d[i] > best) best = d[i];
   }
   return best;
 }
 
-const inputDir = process.env.MAKEFUN_INPUT_DIR ?? '/input';
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+function main(): void {
+  const inputDir = process.env.MAKEFUN_INPUT_DIR ?? "/input";
+  const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-const files = readdirSync(inputDir).filter((f) => f.endsWith('.in'));
-if (files.length !== 1) {
-  console.error(`expected exactly one .in file in ${inputDir}, found ${files.length}`);
-  process.exit(1);
+  const entries = fs
+    .readdirSync(inputDir)
+    .filter((name) => name.endsWith(".in"))
+    .sort();
+  if (entries.length === 0) {
+    throw new Error(`no .in file found in ${inputDir}`);
+  }
+  const inName = entries[0];
+  const id = inName.slice(0, -".in".length);
+  const text = fs.readFileSync(path.join(inputDir, inName), "utf8");
+
+  // Split at LF. The piece after the final LF is not a line.
+  const lines: string[] =
+    text === "" ? [] : text.split("\n");
+  if (text.endsWith("\n")) lines.pop();
+
+  const answers = lines.map((line) =>
+    String(longestPalindromicSubstringLength(line)),
+  );
+
+  fs.mkdirSync(outputDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(outputDir, `${id}.out`),
+    answers.length === 0 ? "" : answers.join("\n") + "\n",
+    "utf8",
+  );
 }
-const id = basename(files[0], '.in');
-const text = readFileSync(join(inputDir, files[0]), 'utf8');
-const lines = text.split('\n');
-// The file ends with LF, so the split leaves an empty piece after the
-// last LF that is not a line; drop it. Empty lines inside the file are
-// lines and keep their 0.
-if (text.endsWith('\n')) lines.pop();
-const out = lines.map((line) => String(longestPalindromicSubstringLength(line)));
-mkdirSync(outputDir, { recursive: true });
-writeFileSync(join(outputDir, `${id}.out`), out.join('\n') + (out.length ? '\n' : ''));
+
+main();
